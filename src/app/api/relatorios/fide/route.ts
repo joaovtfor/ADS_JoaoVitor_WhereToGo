@@ -1,7 +1,7 @@
 import { exigirContexto } from "@/lib/auth/sessao";
 import { respostaCsv, sha256 } from "@/lib/csv";
 import { lerQuery, responder, rota } from "@/lib/http";
-import { auditarGeracaoFide, esquemaFiltroFide, gerarSubsidiosFide, montarCsvFide } from "@/modules/relatorios/fide.service";
+import { auditarGeracaoFide, esquemaFiltroFide, gerarSubsidiosFide, montarCsvFide, nomeArquivoFide } from "@/modules/relatorios/fide.service";
 
 /**
  * Subsídios para o FIDE do evento: `?idEvento=&idAbrigo=&formato=json|csv`.
@@ -16,8 +16,7 @@ export const GET = rota(async (req) => {
   if (formato === "csv") {
     const csv = montarCsvFide(relatorio);
     auditarGeracaoFide(ctx, relatorio, "csv", csv);
-    const escopo = relatorio.escopo.abrigo ? `abrigo-${relatorio.escopo.abrigo.id}` : "rede";
-    return respostaCsv(csv, `subsidios-fide_evento-${relatorio.evento.id}_${escopo}.csv`, sha256(csv));
+    return respostaCsv(csv, nomeArquivoFide(relatorio), sha256(csv));
   }
   auditarGeracaoFide(ctx, relatorio, "json");
   return responder(relatorio, 200, { "Cache-Control": "private, no-store" });

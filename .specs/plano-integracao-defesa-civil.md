@@ -263,6 +263,8 @@ Nenhuma migration: tudo usa tabelas e índices existentes.
   - **Hash:** o SHA-256 vai no cabeçalho `X-Conteudo-SHA256` e em `PRESTACAO_CONTAS_EXPORTADA`. É o hash dos bytes do arquivo, incluindo o BOM, então `sha256sum arquivo.csv` confere.
 - **CSV** (`src/lib/csv.ts`):
   - separador `;` e BOM UTF-8, para o Excel em português;
+  - só a tabela, com o cabeçalho na primeira linha e o mesmo número de colunas em todas. Título, evento, abrangência e período vão no **nome do arquivo** (`nomeArquivoCsv`); quem gerou e quando ficam na auditoria, junto do hash. Um título na primeira linha fazia o Excel (Dados → De Texto/CSV) importar só a coluna A (corrigido em 22/12/2026);
+  - o do FIDE tem um número por linha (`secao;item;indicador;valor;unidade;detalhe`), para filtrar por seção ou montar tabela dinâmica;
   - texto que começa com `= + - @` ganha um apóstrofo (contra *CSV injection*, porque observações são digitadas por usuários).
 - **Tela:** Gestão → aba **Relatórios** (ADMIN, Defesa Civil e coordenação). Ela tem:
   - eventos (lista, registro, "Encerrar hoje");

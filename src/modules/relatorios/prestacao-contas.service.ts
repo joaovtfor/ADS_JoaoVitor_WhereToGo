@@ -1,6 +1,6 @@
 import { ehVisaoGlobal, exigirPermissao, type Contexto } from "@/lib/auth/rbac";
 import { auditar, type AcaoAuditoria } from "@/lib/auditoria";
-import { montarCsv, sha256, type CelulaCsv } from "@/lib/csv";
+import { montarCsv, nomeArquivoCsv, sha256 } from "@/lib/csv";
 import { consultar, consultarUm } from "@/lib/db";
 import { erros } from "@/lib/http";
 import { esquemaId, z } from "@/lib/validacao";
@@ -112,20 +112,20 @@ export async function gerarPrestacaoContas(ctx: Contexto, filtros: z.infer<typeo
     throw erros.regraDeNegocio("PERIODO_GRANDE_DEMAIS", `O período tem mais de ${LIMITE_LINHAS.toLocaleString("pt-BR")} registros. Exporte em partes menores.`);
   }
 
-  const cabecalho: CelulaCsv[][] = [
-    ["WhereToGo · Prestação de contas (movimentações de estoque e eventos críticos da auditoria)"],
-    ["Período", `${filtros.inicio} a ${filtros.fim} (horário de Brasília)`],
-    ["Escopo", abrigo ? `Abrigo: ${abrigo.nome}` : "Todos os abrigos"],
-    ["Gerado em", new Date().toLocaleString("pt-BR", { timeZone: FUSO }), "por", ctx.usuario.nome],
-    [],
+  // Só os dados: período e abrangência vão no nome do arquivo; quem gerou e
+  // quando ficam na auditoria, junto do hash.
+  const csv = montarCsv(
     ["registro", "id", "data_hora", "abrigo", "tipo", "item", "unidade", "quantidade", "saldo_resultante", "abrigo_contraparte", "usuario", "descricao"],
-  ];
-  const csv = montarCsv([
-    ...cabecalho,
-    ...linhas.map((l) => [l.registro, l.id, l.dataHora, l.abrigo, l.tipo, l.item, l.unidade, l.quantidade, l.saldo, l.contraparte, l.usuario, l.descricao]),
-  ]);
+    linhas.map((l) => [l.registro, l.id, l.dataHora, l.abrigo, l.tipo, l.item, l.unidade, l.quantidade, l.saldo, l.contraparte, l.usuario, l.descricao]),
+  );
   const hash = sha256(csv);
-  const escopo = idAbrigo !== undefined ? `abrigo-${idAbrigo}` : "rede";
+  const formatarData = (data: string) => data.split("-").reverse().join("/");
+  const nomeArquivo = nomeArquivoCsv(
+    "WhereToGo",
+    "Prestação de contas",
+    abrigo?.nome ?? "Todos os abrigos",
+    `${formatarData(filtros.inicio)} a ${formatarData(filtros.fim)}`,
+  );
 
   auditar(ctx, {
     acao: "PRESTACAO_CONTAS_EXPORTADA",
@@ -134,5 +134,5 @@ export async function gerarPrestacaoContas(ctx: Contexto, filtros: z.infer<typeo
     detalhes: { inicio: filtros.inicio, fim: filtros.fim, idAbrigo: idAbrigo ?? null, linhas: linhas.length, sha256: hash },
   });
 
-  return { csv, sha256: hash, linhas: linhas.length, nomeArquivo: `prestacao-contas_${escopo}_${filtros.inicio}_${filtros.fim}.csv` };
+  return { csv, sha256: hash, linhas: linhas.length, nomeArquivo };
 }

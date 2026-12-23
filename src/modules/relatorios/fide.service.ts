@@ -1,6 +1,6 @@
 import { ehVisaoGlobal, exigirPermissao, type Contexto } from "@/lib/auth/rbac";
 import { auditar } from "@/lib/auditoria";
-import { montarCsv, sha256, type CelulaCsv } from "@/lib/csv";
+import { montarCsv, nomeArquivoCsv, sha256, type CelulaCsv } from "@/lib/csv";
 import { consultar, consultarUm } from "@/lib/db";
 import { env } from "@/lib/env";
 import { erros } from "@/lib/http";
@@ -238,47 +238,88 @@ export async function gerarSubsidiosFide(ctx: Contexto, filtros: { idEvento: num
 
 const formatarData = (data: string) => data.split("-").reverse().join("/");
 
-/** CSV para anexar ao processo no S2iD (planilha em português, separador ";"). */
+const COLUNAS_CSV_FIDE = ["secao", "item", "indicador", "valor", "unidade", "detalhe"] as const;
+
+/** "10/2026" sozinho viraria a data out/26 no Excel. */
+const formatarDecreto = (decreto: string | null) => (decreto === null ? "não informado" : /^\d/.test(decreto) ? `Nº ${decreto}` : decreto);
+
+/**
+ * CSV para apoiar o preenchimento do S2iD: uma tabela só, um número por linha,
+ * para filtrar por `secao` ou montar uma tabela dinâmica. Quem gerou e quando
+ * ficam na auditoria, junto do hash do arquivo.
+ */
 export function montarCsvFide(r: SubsidiosFide): string {
-  const linhas: CelulaCsv[][] = [
-    ["WhereToGo · Subsídios para o FIDE (S2iD)"],
-    ["Evento", r.evento.nome],
-    ["COBRADE", `${r.evento.cobrade} ${r.evento.cobradeDescricao}`],
-    ["Decreto", r.evento.decreto ?? "não informado"],
-    ["Período", `${formatarData(r.periodo.inicio)} a ${formatarData(r.periodo.fim)}${r.evento.emCurso ? " (evento em curso)" : ""}`],
-    ["Município (código IBGE)", r.municipio.codigoIbge],
-    ["Escopo", r.escopo.abrigo ? `Abrigo: ${r.escopo.abrigo.nome}` : `Todos os abrigos (${r.escopo.abrigosAtivos} ativos)`],
-    ["Gerado em", r.geradoEm.toLocaleString("pt-BR", { timeZone: FUSO }), "por", r.geradoPor],
-    [],
-    ["Danos humanos: só desabrigados (pessoas em abrigo público)", "Pessoas"],
-    ["Desabrigados no período (pessoas distintas)", r.danosHumanos.desabrigados],
-    ["Presentes agora", r.danosHumanos.presentesAgora],
-    ["Chegaram e ainda sem cadastro (agora)", r.danosHumanos.semCadastroAgora],
-    ...(r.danosHumanos.pico
-      ? [["Pico de desabrigados presentes", r.danosHumanos.pico.pessoas, "em", formatarData(r.danosHumanos.pico.data)] as CelulaCsv[]]
-      : []),
-    [],
-    ["Faixa etária (planejamento interno, não é campo do FIDE)", "Pessoas"],
-    ...r.danosHumanos.faixasEtarias.map((f) => [f.rotulo, f.pessoas ?? `menos de ${MINIMO_PARA_EXIBIR}`]),
-    [],
-    ["Assistência humanitária"],
-    ["Categoria", "Item", "Unidade", "Distribuído", "Doações recebidas", "Perdas"],
-    ...(r.assistenciaHumanitaria.length > 0
-      ? r.assistenciaHumanitaria.map((a) => [a.categoria, a.item, a.unidade, a.distribuido, a.doacoesRecebidas, a.perdas])
-      : [["Nenhuma movimentação no período"]]),
-    [],
-    ["Ocorrências aprovadas no período"],
-    ["Tipo", "Campo sugerido no FIDE", "Registradas", "Ainda ativas", "Abrigos afetados", "Regionais"],
-    ...(r.ocorrencias.length > 0
-      ? r.ocorrencias.map((o) => [o.descricao, o.campoFide, o.registradas, o.aindaAtivas, o.abrigosAfetados, o.regionais])
-      : [["Nenhuma ocorrência no período"]]),
-    [],
-    ["Observações"],
-    ["Desalojados, feridos, enfermos, mortos e desaparecidos não são registrados no WhereToGo: vêm de outras fontes da Defesa Civil."],
-    [`Faixas etárias com 1 a ${MINIMO_PARA_EXIBIR - 1} pessoas aparecem como "menos de ${MINIMO_PARA_EXIBIR}" (LGPD).`],
-    ["Os campos sugeridos no FIDE e os códigos COBRADE devem ser conferidos no formulário vigente do S2iD."],
+  const { evento, periodo, escopo, danosHumanos } = r;
+  const doEvento = (indicador: string, valor: CelulaCsv, detalhe?: string): CelulaCsv[] => ["Evento", evento.nome, indicador, valor, null, detalhe];
+  const desabrigados = (indicador: string, valor: number, detalhe?: string): CelulaCsv[] => [
+    "Danos humanos",
+    "Desabrigados",
+    indicador,
+    valor,
+    "pessoas",
+    detalhe,
   ];
-  return montarCsv(linhas);
+
+  return montarCsv(COLUNAS_CSV_FIDE, [
+    doEvento("COBRADE", evento.cobrade, evento.cobradeDescricao),
+    doEvento("Decreto", formatarDecreto(evento.decreto)),
+    doEvento("Início", formatarData(periodo.inicio)),
+    doEvento("Fim", evento.emCurso ? "em curso" : formatarData(periodo.fim), evento.emCurso ? `Números até ${formatarData(periodo.fim)}` : undefined),
+    doEvento("Município (código IBGE)", r.municipio.codigoIbge),
+    doEvento("Abrangência", nomeDoEscopo(r), escopo.abrigo ? undefined : `${escopo.abrigosAtivos} ativos na geração do arquivo`),
+
+    desabrigados("No período", danosHumanos.desabrigados, "Pessoas distintas em abrigo público"),
+    desabrigados("Presentes agora", danosHumanos.presentesAgora),
+    desabrigados("Sem cadastro agora", danosHumanos.semCadastroAgora, "Chegaram e ainda não foram cadastrados: fora das demais contagens"),
+    ...(danosHumanos.pico ? [desabrigados("Pico de presentes", danosHumanos.pico.pessoas, `Em ${formatarData(danosHumanos.pico.data)}`)] : []),
+
+    ...danosHumanos.faixasEtarias.map((f): CelulaCsv[] => [
+      "Faixa etária",
+      f.rotulo,
+      "No período",
+      f.pessoas ?? `menos de ${MINIMO_PARA_EXIBIR}`,
+      "pessoas",
+      "Planejamento interno, não é campo do FIDE",
+    ]),
+
+    // Indicador zerado não vira linha: um item só doado teria duas linhas com 0.
+    ...r.assistenciaHumanitaria.flatMap((a) =>
+      (
+        [
+          ["Distribuído", a.distribuido],
+          ["Doações recebidas", a.doacoesRecebidas],
+          ["Perdas", a.perdas],
+        ] as const
+      )
+        .filter(([, valor]) => valor !== 0)
+        .map(([indicador, valor]): CelulaCsv[] => ["Assistência humanitária", a.item, indicador, valor, a.unidade, a.categoria]),
+    ),
+
+    ...r.ocorrencias.flatMap((o) =>
+      (
+        [
+          ["Registradas", o.registradas, "ocorrências"],
+          ["Ainda ativas", o.aindaAtivas, "ocorrências"],
+          ["Regionais", o.regionais, "ocorrências"],
+          ["Abrigos afetados", o.abrigosAfetados, "abrigos"],
+        ] as const
+      )
+        .filter(([, valor]) => valor !== 0)
+        .map(([indicador, valor, unidade]): CelulaCsv[] => ["Ocorrências", o.descricao, indicador, valor, unidade, `Campo sugerido no FIDE: ${o.campoFide}`]),
+    ),
+  ]);
+}
+
+const nomeDoEscopo = (r: SubsidiosFide) => r.escopo.abrigo?.nome ?? "Todos os abrigos";
+
+export function nomeArquivoFide(r: SubsidiosFide): string {
+  return nomeArquivoCsv(
+    "WhereToGo",
+    "Subsídios para o FIDE",
+    r.evento.nome,
+    nomeDoEscopo(r),
+    `${formatarData(r.periodo.inicio)} a ${formatarData(r.periodo.fim)}`,
+  );
 }
 
 /** Registra a geração (quem, evento, escopo, formato e, no CSV, o hash do arquivo). */

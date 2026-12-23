@@ -7,7 +7,7 @@ import { estornarMovimentacao, movimentarEstoque } from "@/modules/estoque/estoq
 import { moderarOcorrencia, registrarOcorrencia } from "@/modules/ocorrencias/ocorrencias.service";
 import { registrarReporteCidadao } from "@/modules/publico/publico.service";
 import { atualizarEvento, criarEvento, esquemaCriarEvento } from "@/modules/relatorios/eventos.service";
-import { gerarSubsidiosFide, montarCsvFide } from "@/modules/relatorios/fide.service";
+import { gerarSubsidiosFide, montarCsvFide, nomeArquivoFide } from "@/modules/relatorios/fide.service";
 import { esquemaPrestacaoContas, gerarPrestacaoContas } from "@/modules/relatorios/prestacao-contas.service";
 import { capturarErro, contexto, criarAbrigo, criarCenario, criarUsuario, idItem, logsDoUsuario } from "./fixtures";
 
@@ -104,8 +104,16 @@ describe("Subsídios para o FIDE", () => {
     expect(json).not.toContain(cpfReentrada);
     const csv = montarCsvFide(r);
     expect(csv.startsWith("﻿")).toBe(true);
-    expect(csv).toContain("menos de 5");
-    expect(csv).toContain("1.2.1.0.0 Inundações");
+    const linhas = csv.slice(1).trimEnd().split("\r\n");
+    // Só a tabela: cabeçalho na primeira linha, sem título, e o mesmo número de colunas em todas.
+    expect(linhas[0]).toBe("secao;item;indicador;valor;unidade;detalhe");
+    expect(linhas.every((l) => l.split(";").length === 6)).toBe(true);
+    expect(csv).not.toContain("WhereToGo");
+    expect(linhas).toContain("Evento;Enchente de teste 2020;COBRADE;1.2.1.0.0;;Inundações");
+    expect(linhas).toContain("Danos humanos;Desabrigados;No período;9;pessoas;Pessoas distintas em abrigo público");
+    expect(linhas).toContain("Danos humanos;Desabrigados;Pico de presentes;9;pessoas;Em 05/01/2020");
+    expect(linhas).toContain("Faixa etária;0 a 11 anos;No período;menos de 5;pessoas;Planejamento interno, não é campo do FIDE");
+    expect(nomeArquivoFide(r)).toBe("WhereToGo - Subsídios para o FIDE - Enchente de teste 2020 - Todos os abrigos - 01-01-2020 a 31-01-2020.csv");
   });
 
   it("assistência humanitária desconta estornos, e só entram ocorrências aprovadas", async () => {
@@ -134,6 +142,22 @@ describe("Subsídios para o FIDE", () => {
     expect(r.ocorrencias).toEqual([
       expect.objectContaining({ tipo: "SEM_AGUA", registradas: 1, aindaAtivas: 1, campoFide: "Prejuízos públicos: abastecimento de água potável" }),
     ]);
+
+    const linhas = montarCsvFide(r).slice(1).trimEnd().split("\r\n");
+    expect(linhas.filter((l) => l.startsWith("Assistência humanitária;Sabonete;")).map((l) => l.split(";").slice(2, 4))).toEqual([
+      ["Distribuído", "20"],
+      ["Doações recebidas", "50"],
+      ["Perdas", "3"],
+    ]);
+    expect(linhas).toContain(
+      "Ocorrências;Abastecimento de água interrompido;Registradas;1;ocorrências;Campo sugerido no FIDE: Prejuízos públicos: abastecimento de água potável",
+    );
+    // Indicador zerado não vira linha.
+    const soDoado = montarCsvFide({ ...r, assistenciaHumanitaria: [{ ...r.assistenciaHumanitaria[0]!, distribuido: 0, perdas: 0 }] });
+    expect(soDoado.split("\r\n").filter((l) => l.startsWith("Assistência humanitária;"))).toHaveLength(1);
+    // Um decreto "10/2026" viraria data no Excel.
+    const comDecreto = montarCsvFide({ ...r, evento: { ...r.evento, decreto: "10/2026" } });
+    expect(comDecreto).toContain(";Decreto;Nº 10/2026;");
   });
 
   it("respeita o escopo: coordenação não gera de outro abrigo; voluntário não gera", async () => {
@@ -160,7 +184,11 @@ describe("Prestação de contas", () => {
 
     expect(exportacao.sha256).toBe(sha256(exportacao.csv));
     expect(exportacao.linhas).toBe(2);
-    expect(exportacao.nomeArquivo).toBe(`prestacao-contas_abrigo-${abrigo.id}_${hoje}_${hoje}.csv`);
+    const dia = hoje.split("-").reverse().join("-");
+    expect(exportacao.nomeArquivo).toBe(`WhereToGo - Prestação de contas - ${abrigo.nome} - ${dia} a ${dia}.csv`);
+    // Sem título nem linhas de resumo: o cabeçalho é a primeira linha.
+    expect(exportacao.csv.slice(1)).toMatch(/^registro;id;data_hora;abrigo;tipo;item;/);
+    expect(exportacao.csv.trimEnd().split("\r\n")).toHaveLength(3);
     expect(exportacao.csv).toContain("ENTRADA_DOACAO");
     expect(exportacao.csv).toContain("SAIDA_CONSUMO");
     expect(exportacao.csv).toContain("'=HIPERLINK");

@@ -51,6 +51,13 @@ interface Subsidios {
 const hoje = () => new Date().toLocaleDateString("sv-SE");
 const formatarData = (data: string) => data.split("-").reverse().join("/");
 
+/** Nome do download: `filename*` traz os acentos; `filename` é a versão sem eles. */
+function lerNomeArquivo(disposicao: string | null): string {
+  const comAcentos = /filename\*=UTF-8''([^;]+)/i.exec(disposicao ?? "")?.[1];
+  if (comAcentos) return decodeURIComponent(comAcentos);
+  return /filename="([^"]+)"/.exec(disposicao ?? "")?.[1] ?? "relatorio.csv";
+}
+
 /** Baixa um CSV da API (com a sessão) e devolve o SHA-256 informado pelo servidor. */
 async function baixarCsv(url: string): Promise<{ sha256: string | null; arquivo: string }> {
   const resposta = await fetch(url);
@@ -58,7 +65,7 @@ async function baixarCsv(url: string): Promise<{ sha256: string | null; arquivo:
     const json = (await resposta.json().catch(() => null)) as { erro?: { codigo?: string; mensagem?: string } } | null;
     throw new ErroClienteApi(resposta.status, json?.erro?.codigo ?? "ERRO", json?.erro?.mensagem ?? `Não foi possível gerar o arquivo (HTTP ${resposta.status}).`);
   }
-  const arquivo = /filename="([^"]+)"/.exec(resposta.headers.get("Content-Disposition") ?? "")?.[1] ?? "relatorio.csv";
+  const arquivo = lerNomeArquivo(resposta.headers.get("Content-Disposition"));
   const endereco = URL.createObjectURL(await resposta.blob());
   const link = document.createElement("a");
   link.href = endereco;

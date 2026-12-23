@@ -173,8 +173,8 @@ Tipos: `SEM_ENERGIA`, `SEM_AGUA`, `SEM_COMUNICACAO`, `VIA_BLOQUEADA`, `ALAGAMENT
 | GET | `/api/eventos` | ADMIN, DEFESA_CIVIL, COORDENADOR: `{ eventos, cobrade }` (eventos com o COBRADE e a lista de códigos conferidos) |
 | POST | `/api/eventos` | ADMIN e DEFESA_CIVIL: `{ nome, cobrade, inicio, fim?, decreto? }` (datas `AAAA-MM-DD`). Código fora da lista → `422 COBRADE_DESCONHECIDO` |
 | PATCH | `/api/eventos/{id}` | Ajusta; `{ fim }` encerra o evento |
-| GET | `/api/relatorios/fide` | `?idEvento=&idAbrigo=&formato=json\|csv`. Subsídios para o FIDE: desabrigados (pessoas distintas, pico diário no consolidado, faixas etárias com supressão de 1 a 4), assistência humanitária (descontados estornos) e ocorrências aprovadas com campo sugerido no FIDE. Coordenação: só o próprio abrigo. Audita `RELATORIO_FIDE_GERADO` |
-| GET | `/api/relatorios/prestacao-contas` | `?inicio=&fim=&idAbrigo=` (até um ano). CSV (`;`, BOM UTF-8) com movimentações de estoque e eventos críticos da auditoria; SHA-256 dos bytes em `X-Conteudo-SHA256`, gravado em `PRESTACAO_CONTAS_EXPORTADA` |
+| GET | `/api/relatorios/fide` | `?idEvento=&idAbrigo=&formato=json\|csv`. Subsídios para o FIDE: desabrigados (pessoas distintas, pico diário no consolidado, faixas etárias com supressão de 1 a 4), assistência humanitária (descontados estornos) e ocorrências aprovadas com campo sugerido no FIDE. O CSV é uma tabela única (`secao;item;indicador;valor;unidade;detalhe`), com evento, abrangência e período também no nome do arquivo. Coordenação: só o próprio abrigo. Audita `RELATORIO_FIDE_GERADO` |
+| GET | `/api/relatorios/prestacao-contas` | `?inicio=&fim=&idAbrigo=` (até um ano). CSV (`;`, BOM UTF-8, cabeçalho na primeira linha) com movimentações de estoque e eventos críticos da auditoria, `data_hora` no horário de Brasília; abrangência e período vão no nome do arquivo; SHA-256 dos bytes em `X-Conteudo-SHA256`, gravado em `PRESTACAO_CONTAS_EXPORTADA` |
 
 ## 4. Exemplo de uso (curl)
 ```bash
